@@ -1,0 +1,233 @@
+class DatabaseManager {
+    constructor() {
+        this.dbName = 'employeeDB';
+        this.init();
+    }
+
+    init() {
+        // Inisialisasi database jika belum ada
+        if (!localStorage.getItem(this.dbName)) {
+            localStorage.setItem(this.dbName, JSON.stringify([]));
+        }
+        this.loadData();
+    }
+
+    getAllData() {
+        return JSON.parse(localStorage.getItem(this.dbName) || '[]');
+    }
+
+    saveData(data) {
+        const existingData = this.getAllData();
+        const existingIndex = existingData.findIndex(emp => emp.nik === data.nik);
+        
+        if (existingIndex > -1) {
+            // Update
+            existingData[existingIndex] = { ...data, updatedAt: new Date().toISOString() };
+        } else {
+            // Create
+            data.createdAt = new Date().toISOString();
+            existingData.push(data);
+        }
+        
+        localStorage.setItem(this.dbName, JSON.stringify(existingData));
+        return data;
+    }
+
+    deleteData(nik) {
+        const data = this.getAllData();
+        const newData = data.filter(emp => emp.nik !== nik);
+        localStorage.setItem(this.dbName, JSON.stringify(newData));
+    }
+
+    getDbSize() {
+        const data = localStorage.getItem(this.dbName);
+        return (data ? data.length : 0) / 1024;
+    }
+}
+
+class UI {
+    constructor(db) {
+        this.db = db;
+        this.currentEditNik = null;
+        this.initEventListeners();
+        this.renderTable();
+    }
+
+    initEventListeners() {
+        // Form submit
+        document.getElementById('employeeForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            this.handleFormSubmit();
+        });
+
+        // Cancel edit
+        document.getElementById('cancelBtn').addEventListener('click', () => {
+            this.resetForm();
+        });
+
+        // Search & Filter
+        document.getElementById('searchInput').addEventListener('input', () => this.renderTable());
+        document.getElementById('filterJabatan').addEventListener('change', () => this.renderTable());
+        
+        // Refresh
+        document.getElementById('refreshBtn').addEventListener('click', () => {
+            this.renderTable();
+        });
+    }
+
+    handleFormSubmit() {
+        const formData = {
+            nik: document.getElementById('nik').value.trim(),
+            nama: document.getElementById('nama').value.trim(),
+            email: document.getElementById('email').value.trim(),
+            telepon: document.getElementById('telepon').value.trim(),
+            jabatan: document.getElementById('jabatan').value
+        };
+
+        // Validasi
+        if (!this.validateForm(formData)) return;
+
+        // Simpan ke database
+        this.db.saveData(formData);
+        
+        // Reset form & render ulang
+        this.resetForm();
+        this.renderTable();
+        
+        // Notifikasi
+        this.showNotification('Data berhasil disimpan!', 'success');
+    }
+
+    validateForm(data) {
+        if (data.nik.length < 5) {
+            alert('NIK minimal 5 karakter');
+            return false;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
+            alert('Format email tidak valid');
+            return false;
+        }
+        return true;
+    }
+
+    resetForm() {
+        document.getElementById('employeeForm').reset();
+        document.getElementById('submitBtn').innerHTML = '<i class="fas fa-save"></i> Simpan';
+        document.getElementById('cancelBtn').style.display = 'none';
+        this.currentEditNik = null;
+    }
+
+    editEmployee(nik) {
+        const data = this.db.getAllData().find(emp => emp.nik === nik);
+        if (data) {
+            document.getElementById('nik').value = data.nik;
+            document.getElementById('nama').value = data.nama;
+            document.getElementById('email').value = data.email;
+            document.getElementById('telepon').value = data.telepon;
+            document.getElementById('jabatan').value = data.jabatan;
+            
+            document.getElementById('submitBtn').innerHTML = '<i class="fas fa-edit"></i> Update';
+            document.getElementById('cancelBtn').style.display = 'inline-block';
+            this.currentEditNik = nik;
+            
+            document.getElementById('nik').focus();
+        }
+    }
+
+    deleteEmployee(nik) {
+        if (confirm('Hapus karyawan ini?')) {
+            this.db.deleteData(nik);
+            this.renderTable();
+            this.showNotification('Data berhasil dihapus!', 'danger');
+        }
+    }
+
+    renderTable() {
+        const data = this.db.getAllData();
+        const search = document.getElementById('searchInput').value.toLowerCase();
+        const filterJabatan = document.getElementById('filterJabatan').value;
+
+        // Filter data
+        let filteredData = data.filter(emp => 
+            emp.nama.toLowerCase().includes(search) ||
+            emp.jabatan.toLowerCase().includes(search)
+        );
+
+        if (filterJabatan) {
+            filteredData = filteredData.filter(emp => emp.jabatan === filterJabatan);
+        }
+
+        const tbody = document.getElementById('tableBody');
+        tbody.innerHTML = '';
+
+        filteredData.forEach(emp => {
+            const row = this.createTableRow(emp);
+            tbody.appendChild(row);
+        });
+
+        // Update counter
+        document.getElementById('totalCount').textContent = filteredData.length;
+        document.getElementById('dbSize').textContent = this.db.getDbSize().toFixed(2);
+    }
+
+    createTableRow(emp) {
+        const row = document.createElement('tr');
+        const createdDate = new Date(emp.createdAt).toLocaleDateString('id-ID');
+        
+        row.innerHTML = `
+            <td>${emp.nik}</td>
+            <td>${emp.nama}</td>
+            <td>${emp.email}</td>
+            <td>${emp.telepon}</td>
+            <td><span class="badge">${emp.jabatan}</span></td>
+            <td>${createdDate}</td>
+            <td>
+                <button class="btn-small btn-edit" onclick="ui.editEmployee('${emp.nik}')">
+                    <i class="fas fa-edit"></i>
+                </button>
+                <button class="btn-small btn-delete" onclick="ui.deleteEmployee('${emp.nik}')">
+                    <i class="fas fa-trash"></i>
+                </button>
+            </td>
+        `;
+        return row;
+    }
+
+    showNotification(message, type) {
+        // Simple notification menggunakan alert untuk demo
+        // Bisa diganti dengan toast notification yang lebih bagus
+        const bgColor = type === 'success' ? '#d4edda' : '#f8d7da';
+        const color = type === 'success' ? '#155724' : '#721c24';
+        
+        const notification = document.createElement('div');
+        notification.style.cssText = `
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: ${bgColor};
+            color: ${color};
+            padding: 15px 20px;
+            border-radius: 10px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+            z-index: 1000;
+            font-weight: 500;
+        `;
+        notification.textContent = message;
+        document.body.appendChild(notification);
+        
+        setTimeout(() => {
+            document.body.removeChild(notification);
+        }, 3000);
+    }
+
+    loadData() {
+        this.renderTable();
+    }
+}
+
+// Inisialisasi aplikasi
+const db = new DatabaseManager();
+const ui = new UI(db);
+
+// Export untuk global access
+window.ui = ui;
